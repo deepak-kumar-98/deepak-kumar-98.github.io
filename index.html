@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f1">
+  <title>SSF Converter</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/" aria-label="SSF Converter home">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span>SSF<span class="brand-secondary"> Converter</span></span>
+      </a>
+      <span class="local-label"><span aria-hidden="true"></span>Runs locally</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <header class="intro">
+      <h1>Reviewed text <em>to SSF.</em></h1>
+      <p>Upload reviewed translations and download tokenized SSF, with one sentence per input line.</p>
+    </header>
+
+    <div class="workspace">
+      <section class="converter" aria-label="Convert reviewed text">
+        <div class="converter-content">
+          <div class="tabs" role="tablist" aria-label="File source">
+            <button class="tab" id="upload-tab" type="button" role="tab" aria-selected="true" aria-controls="upload-panel">
+              <span class="icon icon-file" aria-hidden="true"></span>Upload files
+            </button>
+            <button class="tab" id="source-tab" type="button" role="tab" aria-selected="false" aria-controls="source-panel" tabindex="-1">
+              <span class="icon icon-folder" aria-hidden="true"></span>Source folder
+            </button>
+          </div>
+
+          <div id="upload-panel" role="tabpanel" aria-labelledby="upload-tab">
+            <input id="file-input" type="file" accept=".txt" multiple hidden>
+            <button class="drop-zone" id="drop-zone" type="button" aria-describedby="upload-help">
+              <span class="upload-symbol" aria-hidden="true"><span class="icon icon-upload"></span></span>
+              <span class="drop-title">Drop your .txt files here</span>
+              <span class="drop-subtitle">or <span>browse files</span></span>
+            </button>
+            <p class="input-help" id="upload-help">Use UTF-8, tab-separated files with a <code>Reviewed_Text</code> column.</p>
+
+            <div class="file-selection" id="file-selection" hidden>
+              <div class="list-heading">
+                <span id="selection-count"></span>
+                <button class="text-button" id="clear-files" type="button">Clear all</button>
+              </div>
+              <ul class="file-list" id="file-list" aria-label="Selected files"></ul>
+            </div>
+          </div>
+
+          <div id="source-panel" role="tabpanel" aria-labelledby="source-tab" hidden>
+            <div class="source-box">
+              <span class="upload-symbol" aria-hidden="true"><span class="icon icon-folder"></span></span>
+              <h2>translated_reviewed/</h2>
+              <p id="source-summary" role="status">Checking the source folder…</p>
+              <button class="text-button" id="refresh-source" type="button">Refresh list</button>
+            </div>
+            <ul class="file-list source-list" id="source-list" aria-label="Source files" hidden></ul>
+          </div>
+
+          <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+        </div>
+
+        <footer class="converter-footer">
+          <p id="download-hint">Multiple files download as a ZIP.</p>
+          <button class="convert-button" id="convert" type="button" disabled>
+            <span class="icon icon-download" aria-hidden="true"></span>
+            <span id="convert-label">Convert &amp; download</span>
+          </button>
+        </footer>
+      </section>
+
+      <aside class="preview" aria-labelledby="preview-title">
+        <h2 id="preview-title">Output preview</h2>
+        <div class="code-window">
+          <div class="code-title"><span class="icon icon-file" aria-hidden="true"></span>example_reviewed.txt</div>
+          <pre><code><span class="code-tag">&lt;Sentence id=<span class="code-number">'1'</span>&gt;</span>
+<span class="code-number">1</span>&#9;<span lang="hi">यह</span>&#9;<span class="code-type">unk</span>
+<span class="code-number">2</span>&#9;<span lang="hi">एक</span>&#9;<span class="code-type">unk</span>
+<span class="code-number">3</span>&#9;<span lang="hi">उदाहरण</span>&#9;<span class="code-type">unk</span>
+<span class="code-number">4</span>&#9;<span lang="hi">है</span>&#9;<span class="code-type">unk</span>
+<span class="code-number">5</span>&#9;<span lang="hi">।</span>&#9;<span class="code-type">unk</span>
+<span class="code-tag">&lt;/Sentence&gt;</span></code></pre>
+        </div>
+        <p>Each sentence contains numbered tokens with the default tag <code>unk</code>.</p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
