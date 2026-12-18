@@ -1,4 +1,5 @@
-import { convertReviewedFiles } from "./converter.js";
+import { convertReviewedFiles, reviewedFilename } from "./converter.js";
+import { listFolderTextFiles, removeProcessedFiles, snapshotFolderFiles } from "./folder.js";
 import { createZip } from "./zip.js";
 
 const uploadTab = document.querySelector("#upload-tab");
@@ -23,8 +24,11 @@ const convertButton = document.querySelector("#convert");
 const convertLabel = document.querySelector("#convert-label");
 
 const localSource = document.body.dataset.source === "server";
+const canSaveFile = typeof window.showSaveFilePicker === "function";
+const canOpenWritableFolder = canSaveFile && typeof window.showDirectoryPicker === "function";
 const selectedFiles = [];
 let sourceFiles = [];
+let sourceDirectory = null;
 let mode = "upload";
 let loadingSource = false;
 let converting = false;
@@ -43,16 +47,28 @@ function showNotice(message = "", error = false) {
 
 function updateControls() {
   const count = mode === "upload" ? selectedFiles.length : sourceFiles.length;
+  const cleanup = cleanupEnabled();
   convertButton.disabled = converting || !count || (mode === "source" && loadingSource);
-  convertLabel.textContent = converting ? "Converting…" : "Convert & download";
-  downloadHint.textContent = count === 1 ? "Downloads as an SSF text file." : "Multiple files download as a ZIP.";
+  convertButton.classList.toggle("is-cleanup", cleanup);
+  convertLabel.textContent = converting ? "Working…" : cleanup ? "Save & delete sources" : "Convert & download";
+  if (cleanup) {
+    downloadHint.textContent = "Deletes converted .txt files after saving.";
+  } else if (mode === "source" && !(localSource ? canSaveFile : canOpenWritableFolder)) {
+    downloadHint.textContent = "Source cleanup requires browser file access.";
+  } else {
+    downloadHint.textContent = count === 1 ? "Downloads as an SSF text file." : "Multiple files download as a ZIP.";
+  }
   uploadTab.disabled = sourceTab.disabled = converting;
   dropZone.disabled = clearFiles.disabled = converting;
-  chooseSource.disabled = converting;
+  chooseSource.disabled = converting || loadingSource;
   refreshSource.disabled = converting || loadingSource;
   for (const button of fileList.querySelectorAll("button")) {
     button.disabled = converting;
   }
+}
+
+function cleanupEnabled() {
+  return mode === "source" && (localSource ? canSaveFile : Boolean(sourceDirectory));
 }
 
 function fileRow(name) {
@@ -127,6 +143,30 @@ async function loadSource() {
   }
 }
 
+async function loadWritableFolder(directory) {
+  loadingSource = true;
+  sourceTitle.textContent = directory.name;
+  sourceSummary.textContent = "Checking the source folder…";
+  updateControls();
+  try {
+    const files = await listFolderTextFiles(directory);
+    sourceDirectory = directory;
+    sourceFiles = files;
+    const count = files.length;
+    sourceSummary.textContent = count
+      ? `${count} .txt ${count === 1 ? "file" : "files"} ready to convert.`
+      : "No .txt files found in this folder.";
+  } catch {
+    sourceDirectory = null;
+    sourceFiles = [];
+    sourceSummary.textContent = "Could not read this folder. Choose it again to grant access.";
+  } finally {
+    loadingSource = false;
+    refreshSource.hidden = !sourceDirectory;
+    renderSourceList(sourceFiles.map(file => file.name));
+  }
+}
+
 function renderSourceList(names) {
   sourceList.replaceChildren(...names.map(fileRow));
   sourceList.hidden = names.length === 0;
@@ -154,45 +194,122 @@ function outputFilename(response) {
   return /filename="([^"]+)"/i.exec(disposition)?.[1] || "ssf_output.txt";
 }
 
+async function createOutput(cleanup) {
+  if (mode === "source" && localSource) {
+    const response = await fetch("/api/convert-source", {
+      method: "POST",
+      headers: cleanup ? { "Content-Type": "application/json", "X-SSF-Prepare-Cleanup": "1" } : {},
+      body: cleanup ? JSON.stringify({ files: sourceFiles }) : undefined,
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error || "Conversion failed. Try again.");
+    }
+    return {
+      filename: outputFilename(response),
+      contents: await response.blob(),
+      token: response.headers.get("X-SSF-Cleanup-Token"),
+    };
+  }
+  const snapshots = cleanup ? await snapshotFolderFiles(sourceFiles) : [];
+  const inputs = cleanup ? snapshots.map(entry => entry.file) : mode === "upload" ? selectedFiles : sourceFiles;
+  const files = await convertReviewedFiles(inputs);
+  if (files.length === 1) {
+    return {
+      filename: files[0].name,
+      contents: new Blob([files[0].content], { type: "text/plain;charset=utf-8" }),
+      snapshots,
+    };
+  }
+  return { filename: "ssf_output.zip", contents: createZip(files), snapshots };
+}
+
+function downloadOutput({ filename, contents }) {
+  const url = URL.createObjectURL(contents);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  showNotice(`Downloading ${filename}`);
+}
+
+async function chooseOutputFile() {
+  const single = sourceFiles.length === 1;
+  const inputName = localSource ? sourceFiles[0].split("/").pop() : sourceFiles[0].handle.name;
+  const handle = await window.showSaveFilePicker({
+    startIn: "downloads",
+    suggestedName: single ? reviewedFilename(inputName) : "ssf_output.zip",
+    types: single
+      ? [{ description: "SSF text", accept: { "text/plain": [".txt"] } }]
+      : [{ description: "ZIP archive", accept: { "application/zip": [".zip"] } }],
+  });
+  // The server lists names without native handles, so compare the chosen basename.
+  const nameKey = name => name.normalize("NFC").toLowerCase();
+  for (const file of sourceFiles) {
+    const matchesSource = localSource
+      ? nameKey(file.split("/").pop()) === nameKey(handle.name)
+      : await file.handle.isSameEntry(handle);
+    if (matchesSource) {
+      throw new Error("Choose a different output file to preserve the source until conversion is complete.");
+    }
+  }
+  return handle;
+}
+
+async function finishCleanup(output) {
+  if (!localSource) return removeProcessedFiles(output.snapshots);
+  if (!output.token) throw new Error("Source cleanup is unavailable.");
+  const response = await fetch("/api/cleanup-source", {
+    method: "POST",
+    headers: { "X-SSF-Cleanup-Token": output.token },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Source cleanup failed.");
+  return result;
+}
+
 async function convert() {
   converting = true;
+  const cleanup = cleanupEnabled();
+  let savedFilename;
   showNotice();
   updateControls();
   try {
-    let filename;
-    let contents;
-    if (mode === "source" && localSource) {
-      const response = await fetch("/api/convert-source", { method: "POST" });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || "Conversion failed. Try again.");
-      }
-      filename = outputFilename(response);
-      contents = await response.blob();
-    } else {
-      const files = await convertReviewedFiles(mode === "upload" ? selectedFiles : sourceFiles);
-      if (files.length === 1) {
-        filename = files[0].name;
-        contents = new Blob([files[0].content], { type: "text/plain;charset=utf-8" });
-      } else {
-        filename = "ssf_output.zip";
-        contents = createZip(files);
-      }
+    // The browser requires opening the save dialog during the click gesture.
+    const destination = cleanup ? await chooseOutputFile() : null;
+    const output = await createOutput(cleanup);
+    if (!destination) {
+      downloadOutput(output);
+      return;
     }
-    const url = URL.createObjectURL(contents);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    showNotice(`Downloading ${filename}`);
+    const stream = await destination.createWritable();
+    try {
+      await stream.write(output.contents);
+      await stream.close();
+    } catch (error) {
+      await stream.abort().catch(() => {});
+      throw error;
+    }
+    savedFilename = destination.name;
+    const { deleted, retained } = await finishCleanup(output);
+    const result = `Saved ${savedFilename}. Deleted ${deleted} source ${deleted === 1 ? "file" : "files"}.`;
+    showNotice(retained ? `${result} Cleanup skipped ${retained} that changed or could not be removed.` : result, retained > 0);
   } catch (error) {
-    showNotice(error.message || "Could not download the output. Try again.", true);
+    if (savedFilename) {
+      showNotice(`Saved ${savedFilename}. ${error.message || "Could not complete source cleanup."}`, true);
+    } else if (error.name === "AbortError") {
+      showNotice("Save canceled.");
+    } else {
+      showNotice(error.message || "Could not download the output. Try again.", true);
+    }
   } finally {
     converting = false;
-    updateControls();
+    if (savedFilename && localSource) await loadSource();
+    else if (savedFilename && sourceDirectory) await loadWritableFolder(sourceDirectory);
+    else updateControls();
   }
 }
 
@@ -237,9 +354,22 @@ clearFiles.addEventListener("click", () => {
 });
 refreshSource.addEventListener("click", () => {
   showNotice();
-  loadSource();
+  if (localSource) loadSource();
+  else if (sourceDirectory) loadWritableFolder(sourceDirectory);
 });
-chooseSource.addEventListener("click", () => folderInput.click());
+chooseSource.addEventListener("click", async () => {
+  if (!canOpenWritableFolder) {
+    folderInput.click();
+    return;
+  }
+  try {
+    const directory = await window.showDirectoryPicker({ mode: "readwrite" });
+    showNotice();
+    await loadWritableFolder(directory);
+  } catch (error) {
+    if (error.name !== "AbortError") showNotice("Could not open the folder with write access.", true);
+  }
+});
 folderInput.addEventListener("change", () => {
   const files = Array.from(folderInput.files);
   if (!files.length) return;

@@ -96,6 +96,8 @@ main { padding-block: 60px 72px; }
 .converter-footer p { font-size: 13px; color: var(--muted); margin: 0; }
 .convert-button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 9px; border: 1px solid transparent; border-radius: 8px; min-height: 42px; padding: 8px 13px; background: var(--green); color: #fff; font-weight: 670; font-size: 13px; }
 .convert-button:enabled:hover { background: #1c4c35; }
+.convert-button.is-cleanup:enabled { background: #823f35; }
+.convert-button.is-cleanup:enabled:hover { background: #6b3129; }
 .convert-button:disabled { background: #e7eee6; color: #516659; }
 
 .preview { padding: 22px; }
