@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f6f1">
   <title>SSF Converter</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
 </head>
-<body>
+<body data-source="picker">
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="/" aria-label="SSF Converter home">
+      <a class="brand" href="./" aria-label="SSF Converter home">
         <span class="brand-mark" aria-hidden="true"><i></i></span>
         <span>SSF<span class="brand-secondary"> Converter</span></span>
       </a>
-      <span class="local-label"><span aria-hidden="true"></span>Runs locally</span>
+      <span class="local-label"><span aria-hidden="true"></span>Files stay on this device</span>
     </div>
   </header>
 
@@ -56,11 +56,13 @@
           </div>
 
           <div id="source-panel" role="tabpanel" aria-labelledby="source-tab" hidden>
+            <input id="folder-input" type="file" webkitdirectory multiple hidden>
             <div class="source-box">
               <span class="upload-symbol" aria-hidden="true"><span class="icon icon-folder"></span></span>
-              <h2>translated_reviewed/</h2>
-              <p id="source-summary" role="status">Checking the source folder…</p>
-              <button class="text-button" id="refresh-source" type="button">Refresh list</button>
+              <h2 id="source-title">Choose a folder</h2>
+              <p id="source-summary" role="status">Convert all .txt files in a folder on your device.</p>
+              <button class="text-button" id="choose-source" type="button">Browse folders</button>
+              <button class="text-button" id="refresh-source" type="button" hidden>Refresh list</button>
             </div>
             <ul class="file-list source-list" id="source-list" aria-label="Source files" hidden></ul>
           </div>

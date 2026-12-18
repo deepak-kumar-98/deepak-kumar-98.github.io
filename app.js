@@ -1,4 +1,5 @@
-"use strict";
+import { convertReviewedFiles } from "./converter.js";
+import { createZip } from "./zip.js";
 
 const uploadTab = document.querySelector("#upload-tab");
 const sourceTab = document.querySelector("#source-tab");
@@ -10,19 +11,29 @@ const fileSelection = document.querySelector("#file-selection");
 const selectionCount = document.querySelector("#selection-count");
 const fileList = document.querySelector("#file-list");
 const clearFiles = document.querySelector("#clear-files");
+const folderInput = document.querySelector("#folder-input");
+const sourceTitle = document.querySelector("#source-title");
 const sourceSummary = document.querySelector("#source-summary");
 const sourceList = document.querySelector("#source-list");
+const chooseSource = document.querySelector("#choose-source");
 const refreshSource = document.querySelector("#refresh-source");
 const notice = document.querySelector("#notice");
 const downloadHint = document.querySelector("#download-hint");
 const convertButton = document.querySelector("#convert");
 const convertLabel = document.querySelector("#convert-label");
 
+const localSource = document.body.dataset.source === "server";
 const selectedFiles = [];
 let sourceFiles = [];
 let mode = "upload";
 let loadingSource = false;
 let converting = false;
+
+if (localSource) {
+  sourceTitle.textContent = "translated_reviewed/";
+  chooseSource.hidden = true;
+  refreshSource.hidden = false;
+}
 
 function showNotice(message = "", error = false) {
   notice.hidden = !message;
@@ -37,6 +48,7 @@ function updateControls() {
   downloadHint.textContent = count === 1 ? "Downloads as an SSF text file." : "Multiple files download as a ZIP.";
   uploadTab.disabled = sourceTab.disabled = converting;
   dropZone.disabled = clearFiles.disabled = converting;
+  chooseSource.disabled = converting;
   refreshSource.disabled = converting || loadingSource;
   for (const button of fileList.querySelectorAll("button")) {
     button.disabled = converting;
@@ -110,11 +122,15 @@ async function loadSource() {
     sourceFiles = [];
     sourceSummary.textContent = "Could not read the source folder. Try refreshing the list.";
   } finally {
-    sourceList.replaceChildren(...sourceFiles.map(fileRow));
-    sourceList.hidden = sourceFiles.length === 0;
     loadingSource = false;
-    updateControls();
+    renderSourceList(sourceFiles);
   }
+}
+
+function renderSourceList(names) {
+  sourceList.replaceChildren(...names.map(fileRow));
+  sourceList.hidden = names.length === 0;
+  updateControls();
 }
 
 function selectTab(tab) {
@@ -128,7 +144,7 @@ function selectTab(tab) {
   sourcePanel.hidden = isUpload;
   showNotice();
   updateControls();
-  if (!isUpload) loadSource();
+  if (!isUpload && localSource) loadSource();
 }
 
 function outputFilename(response) {
@@ -143,20 +159,27 @@ async function convert() {
   showNotice();
   updateControls();
   try {
-    const form = new FormData();
-    for (const file of selectedFiles) form.append("files", file);
-    const upload = mode === "upload";
-    const response = await fetch(upload ? "/api/convert" : "/api/convert-source", {
-      method: "POST",
-      body: upload ? form : undefined,
-    });
-    if (!response.ok) {
-      const result = await response.json().catch(() => ({}));
-      showNotice(result.error || "Conversion failed. Try again.", true);
-      return;
+    let filename;
+    let contents;
+    if (mode === "source" && localSource) {
+      const response = await fetch("/api/convert-source", { method: "POST" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || "Conversion failed. Try again.");
+      }
+      filename = outputFilename(response);
+      contents = await response.blob();
+    } else {
+      const files = await convertReviewedFiles(mode === "upload" ? selectedFiles : sourceFiles);
+      if (files.length === 1) {
+        filename = files[0].name;
+        contents = new Blob([files[0].content], { type: "text/plain;charset=utf-8" });
+      } else {
+        filename = "ssf_output.zip";
+        contents = createZip(files);
+      }
     }
-    const filename = outputFilename(response);
-    const url = URL.createObjectURL(await response.blob());
+    const url = URL.createObjectURL(contents);
     const link = document.createElement("a");
     link.href = url;
     link.download = filename;
@@ -165,8 +188,8 @@ async function convert() {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     showNotice(`Downloading ${filename}`);
-  } catch {
-    showNotice("Could not download the output. Check that the converter is running and try again.", true);
+  } catch (error) {
+    showNotice(error.message || "Could not download the output. Try again.", true);
   } finally {
     converting = false;
     updateControls();
@@ -215,5 +238,20 @@ clearFiles.addEventListener("click", () => {
 refreshSource.addEventListener("click", () => {
   showNotice();
   loadSource();
+});
+chooseSource.addEventListener("click", () => folderInput.click());
+folderInput.addEventListener("change", () => {
+  const files = Array.from(folderInput.files);
+  if (!files.length) return;
+  const folderName = files[0].webkitRelativePath.split("/")[0];
+  sourceFiles = files.filter(file => /\.txt$/i.test(file.name));
+  sourceTitle.textContent = folderName || "Selected folder";
+  const count = sourceFiles.length;
+  sourceSummary.textContent = count
+    ? `${count} .txt ${count === 1 ? "file" : "files"} ready to convert.`
+    : "No .txt files found in this folder.";
+  showNotice();
+  renderSourceList(sourceFiles.map(file => file.webkitRelativePath || file.name));
+  folderInput.value = "";
 });
 convertButton.addEventListener("click", convert);
